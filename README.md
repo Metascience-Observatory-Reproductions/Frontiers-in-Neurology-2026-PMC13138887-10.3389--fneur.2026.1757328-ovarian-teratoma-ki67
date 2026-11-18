@@ -30,17 +30,56 @@ Searching the article body for simulat-, random, synthetic, seed, hypothetical a
 ## Finding
 
 ```python
-np.random.seed(42)
-age = np.random.normal(14.1, 2, 84)                      # Age_years
-# 84-draw blocks, one per binary column: value = (np.random.random(84) < p), e.g.
-sex, post_pubertal = rand84() < 0.95, rand84() < 0.86    # ... 22 further blocks, see replay.py
-tumor = 6.8 + 1.0 * immature + np.random.normal(0, 2, 84)        # Tumor_max_diameter_cm
-category = rand84()                                       # cut points near 0.37 and 0.76
-ki67 = np.random.uniform(lo[category], hi[category])      # (5,19), (21,39), (41,70)
-# ... AFP and LDH blocks, 570 further draws, then
-time_to = np.random.normal(7.4, 2, 64)                    # the 64 good outcomes only
-resection = np.random.normal(where(poor, 31.6, 18.4), where(poor, 10, 7))
-immuno    = np.random.normal(where(poor, 16.4, 9.3), where(poor, 6, 4))
+import numpy as np
+
+N = 84
+rs = np.random.RandomState(42)         # legacy Mersenne Twister, seeded once
+U = rs.random_sample                   # one uniform per call (53-bit double)
+
+age = rs.normal(14.1, 2, N)            # Age_years, draws 0-107
+U(N)                                   # Sex_Female block (cut point near 0.95)
+U(N)                                   # Post_pubertal block (cut point near 0.86)
+U(9 * N)                               # symptom columns, 9 blocks
+U(N)                                   # CSF_pleocytosis block
+U(N)                                   # CSF_protein_elevated block
+U(N)                                   # MRI_abnormal block
+U(5 * N)                               # MRI site columns, 5 blocks
+U(N)                                   # EEG_background_slowing block
+U(N)                                   # EEG_epileptiform block
+U(N)                                   # EEG_extreme_delta_brush block
+immature = U(N) < 0.27                 # Immature_teratoma, draws 1956-2039 (cut point 0.262-0.272)
+U(N)                                   # Tumor_right block
+z = rs.standard_normal(N)              # draws 2124 onward
+tumor = 6.8 + 1.0 * immature + 2.0 * z # Tumor_max_diameter_cm, +1.0 cm if immature
+
+u_cat = U(N)                           # Ki67_category block, draws 2218-2301
+category = np.where(u_cat < 0.37, 0, np.where(u_cat < 0.76, 1, 2))   # <20, 20-40, >40
+lo = np.array([5.0, 21.0, 41.0])       # lower end of each category's uniform range
+hi = np.array([19.0, 39.0, 70.0])      # upper end of each category's uniform range
+ki67 = lo[category] + (hi[category] - lo[category]) * U(N)           # Ki67_percent
+
+U(N)                                   # AFP_elevated block
+U(N)                                   # LDH_elevated block
+U(570)                                 # Severe_disease, ICU stay, mRS and other blocks
+
+# Poor_outcome_12m = 1 for these 20 patient IDs (a conditioning column, not generated here)
+poor = np.zeros(N, dtype=bool)
+poor[np.array([2, 3, 6, 7, 8, 10, 11, 17, 30, 36, 37, 45, 48, 55, 68, 71, 74, 75, 81, 83]) - 1] = True
+
+time_to = np.full(N, np.nan)
+time_to[~poor] = rs.normal(7.4, 2, int((~poor).sum()))    # Time_to_mRS_leq2_months, 64 good outcomes
+U(N)                                   # Relapse block
+U(N)                                   # Death block
+z = rs.standard_normal(N)
+resection = np.where(poor, 31.6, 18.4) + np.where(poor, 10.0, 7.0) * z   # Onset_to_resection_days
+z = rs.standard_normal(N)
+immuno = np.where(poor, 16.4, 9.3) + np.where(poor, 6.0, 4.0) * z        # Onset_to_first_immunotherapy_days
+
+np.set_printoptions(precision=2, suppress=True, linewidth=100)
+for name, v in (("Age_years", age), ("Tumor_max_diameter_cm", tumor), ("Ki67_percent", ki67),
+                ("Time_to_mRS_leq2_months", time_to), ("Onset_to_resection_days", resection),
+                ("Onset_to_first_immunotherapy_days", immuno)):
+    print(name, v)
 ```
 
 - **Normal columns.** Age is `normal(14.1, 2)`; Time_to_mRS is `normal(7.4, 2)` and exists only for the 64 patients with Poor_outcome_12m = 0. The two delay columns use one set of parameters for good outcomes and another for poor outcomes (20 rows).
